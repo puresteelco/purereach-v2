@@ -1,0 +1,285 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// Authentication & Users
+// ============================================
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  role         Role     @default(ADMIN)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  campaigns      Campaign[]
+  content        Content[]
+  scheduledPosts ScheduledPost[]
+
+  @@map("users")
+}
+
+enum Role {
+  ADMIN
+  VIEWER
+}
+
+// ============================================
+// Brand Configuration
+// ============================================
+
+model BrandVoice {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  toneWords   String[] // e.g., ["professional", "friendly", "innovative"]
+  sampleTexts String[] // Example content in this voice
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  content Content[]
+
+  @@map("brand_voices")
+}
+
+// ============================================
+// Audience & Personas
+// ============================================
+
+model AudiencePersona {
+  id            String   @id @default(cuid())
+  name          String
+  avatar        String?
+  demographics  Json     // { age: "25-40", location: "US", income: "$80k+" }
+  behaviors     String[]
+  painPoints    String[]
+  goals         String[]
+  preferredChannels String[]
+  contentTypes  String[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  campaigns Campaign[]
+
+  @@map("audience_personas")
+}
+
+// ============================================
+// Campaigns
+// ============================================
+
+model Campaign {
+  id           String         @id @default(cuid())
+  name         String
+  brief        String?        @db.Text
+  goals        String[]
+  kpis         Json?          // { impressions: 10000, engagement: 5 }
+  budget       Decimal?       @db.Decimal(10, 2)
+  status       CampaignStatus @default(DRAFT)
+  startDate    DateTime?
+  endDate      DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personaId String?
+  persona   AudiencePersona? @relation(fields: [personaId], references: [id])
+
+  content        Content[]
+  scheduledPosts ScheduledPost[]
+  analytics      Analytics[]
+
+  @@map("campaigns")
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+// ============================================
+// Content
+// ============================================
+
+model Content {
+  id            String        @id @default(cuid())
+  type          ContentType
+  title         String?
+  body          String        @db.Text
+  variants      Json?         // Array of alternative versions
+  mediaUrls     String[]
+  aiGenerated   Boolean       @default(true)
+  aiPrompt      String?       @db.Text
+  status        ContentStatus @default(DRAFT)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaignId   String?
+  campaign     Campaign?   @relation(fields: [campaignId], references: [id])
+  brandVoiceId String?
+  brandVoice   BrandVoice? @relation(fields: [brandVoiceId], references: [id])
+
+  scheduledPosts ScheduledPost[]
+
+  @@map("content")
+}
+
+enum ContentType {
+  TWEET
+  THREAD
+  BLOG_POST
+  EMAIL
+  AD_COPY
+  LANDING_PAGE
+  SOCIAL_POST
+}
+
+enum ContentStatus {
+  DRAFT
+  READY
+  PUBLISHED
+  ARCHIVED
+}
+
+// ============================================
+// Scheduling & Publishing
+// ============================================
+
+model ScheduledPost {
+  id            String       @id @default(cuid())
+  platform      Platform
+  scheduledFor  DateTime
+  publishedAt   DateTime?
+  externalId    String?      // ID from Twitter/Meta/etc
+  status        PostStatus   @default(SCHEDULED)
+  errorMessage  String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentId  String
+  content    Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  campaignId String?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id])
+
+  analytics Analytics[]
+
+  @@map("scheduled_posts")
+}
+
+enum Platform {
+  TWITTER
+  LINKEDIN
+  INSTAGRAM
+  FACEBOOK
+  TIKTOK
+  EMAIL
+}
+
+enum PostStatus {
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+// ============================================
+// Platform Connections
+// ============================================
+
+model PlatformConnection {
+  id           String   @id @default(cuid())
+  platform     Platform @unique
+  accessToken  String
+  refreshToken String?
+  expiresAt    DateTime?
+  accountName  String?
+  accountId    String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("platform_connections")
+}
+
+// ============================================
+// Analytics
+// ============================================
+
+model Analytics {
+  id           String   @id @default(cuid())
+  platform     Platform
+  impressions  Int      @default(0)
+  engagements  Int      @default(0)
+  clicks       Int      @default(0)
+  shares       Int      @default(0)
+  comments     Int      @default(0)
+  likes        Int      @default(0)
+  conversions  Int      @default(0)
+  reach        Int      @default(0)
+  rawData      Json?
+  recordedAt   DateTime @default(now())
+
+  postId     String?
+  post       ScheduledPost? @relation(fields: [postId], references: [id])
+  campaignId String?
+  campaign   Campaign?      @relation(fields: [campaignId], references: [id])
+
+  @@map("analytics")
+}
+
+// ============================================
+// A/B Testing & Optimization
+// ============================================
+
+model ABTest {
+  id          String       @id @default(cuid())
+  name        String
+  status      ABTestStatus @default(RUNNING)
+  winnerIndex Int?
+  startedAt   DateTime     @default(now())
+  endedAt     DateTime?
+
+  variants ABTestVariant[]
+
+  @@map("ab_tests")
+}
+
+model ABTestVariant {
+  id          String @id @default(cuid())
+  testId      String
+  test        ABTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+  variantName String
+  contentBody String @db.Text
+  impressions Int    @default(0)
+  engagements Int    @default(0)
+  conversionRate Decimal? @db.Decimal(5, 4)
+
+  @@map("ab_test_variants")
+}
+
+enum ABTestStatus {
+  RUNNING
+  COMPLETED
+  PAUSED
+}
